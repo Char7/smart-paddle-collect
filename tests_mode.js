@@ -3,7 +3,11 @@
 (function (root) {
   "use strict";
 
-  var bleMod = (typeof require !== "undefined") ? require("./ble.js") : root;
+  // ble.js declares `class PacketCounter` at top level: in a browser that is a global binding,
+  // NOT a property of window, so it must be referenced by its bare name.
+  /* global PacketCounter */
+  var PacketCounterCls = (typeof require !== "undefined") ? require("./ble.js").PacketCounter
+    : (typeof PacketCounter !== "undefined" ? PacketCounter : root.PacketCounter);
   var LiveSegmenter = (typeof require !== "undefined") ? require("./live_segmenter.js") : root.LiveSegmenter;
   var Practice = (typeof require !== "undefined") ? require("./practice.js") : root.Practice;
   var predictMod = (typeof require !== "undefined") ? require("./predict.js") : root;
@@ -173,7 +177,7 @@
     opts = opts || {};
     this.durationS = opts.durationS || 300;
     this.now = opts.now || defaultNow;
-    this.counter = new bleMod.PacketCounter();
+    this.counter = new PacketCounterCls();
     this.disconnects = 0;
     this.resets = 0;
     this.bootLines = [];

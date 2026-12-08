@@ -1,0 +1,41 @@
+{
+    "source_repo":  "D:\\Pingpong_smart_app",
+    "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797",
+    "files":  {
+                  "model.json":  {
+                                     "sha256":  "a20389570f8416114c471bb78ca3817127262ef33aa9bf1bdac53087c32ba5f0",
+                                     "source_path":  "webapp/model.json",
+                                     "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                                 },
+                  "predict.js":  {
+                                     "sha256":  "e1100d9aba98f7a1195a62f56a2e907b9563bc714171183eb1430262977a2920",
+                                     "source_path":  "webapp/predict.js",
+                                     "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                                 },
+                  "live_segmenter.js":  {
+                                            "sha256":  "6b5cf96d4a4c7e94e8eebe2830605662bd535e6dd75dd178ca1d2e0219e25dc2",
+                                            "source_path":  "webapp/live_segmenter.js",
+                                            "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                                        },
+                  "practice.js":  {
+                                      "sha256":  "82ba3d31c26eaebb3bf261a78a5835b2a04e4eb3cc6cec0cdae0926a97efcce1",
+                                      "source_path":  "webapp/practice.js",
+                                      "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                                  },
+                  "coach_rules.json":  {
+                                           "sha256":  "c1baa204b7b968c8ced35665b22bfa3e570350aa4ea97427f3e840f999a858b7",
+                                           "source_path":  "webapp/coach_rules.json",
+                                           "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                                       },
+                  "stream.js":  {
+                                    "sha256":  "f47fa300d695b33f1a528c2a615f8baf6b0cb45fde258b77a67b1b2ee7209477",
+                                    "source_path":  "webapp/stream.js",
+                                    "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                                },
+                  "ble.js":  {
+                                 "sha256":  "983c614c3b9cb07d5fed0a92c95b0790ef3b238a6269d0ee26ff8a9ff79ca377",
+                                 "source_path":  "webapp/ble.js",
+                                 "source_commit":  "c3c802cb23eb4fdf31ce26fff7afde153c226797"
+                             }
+              }
+}

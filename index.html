@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>เก็บข้อมูลไม้ปิงปองอัจฉริยะ</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">เก็บข้อมูล <span class="brand-accent">SmartPaddle</span></div>
+      <button id="btnConnect" class="btn btn-primary btn-sm" type="button">เชื่อมไม้</button>
+    </div>
+    <div class="topbar-row">
+      <div class="conn-state">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="connStatus" data-state="off">ยังไม่เชื่อมไม้</span>
+      </div>
+      <div id="connStats" class="conn-stats">อัตรา 0 Hz · แบต - · หาย 0</div>
+    </div>
+  </header>
+
+  <main>
+    <div id="bleWarn" class="notice notice-bad" hidden></div>
+
+    <!-- หน้าหลัก -->
+    <section id="scrHome" class="screen">
+      <div class="panel">
+        <div class="row-between">
+          <h2>ข้อมูลผู้ตีและเป้าหมาย</h2>
+          <button id="btnRefreshSummary" class="btn btn-ghost btn-sm" type="button">รีเฟรชตาราง</button>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span class="label">รหัสผู้ตี (เช่น p1, p3 — ห้ามใส่ชื่อจริง)</span>
+            <input id="playerInput" type="text" value="p1" autocomplete="off" autocapitalize="none">
+          </label>
+          <label class="field">
+            <span class="label">กลุ่มอายุ</span>
+            <select id="ageGroup">
+              <option value="child">เด็ก 9-13 ปี (ค่าเริ่ม)</option>
+              <option value="adult">ผู้ใหญ่ (ไม่ใช้เทรนหลัก)</option>
+            </select>
+          </label>
+        </div>
+        <div id="playerErr" class="notice notice-bad" hidden></div>
+        <div class="notice">
+          ใช้กับเด็กอายุ 9-13 ปี ถนัดขวา จับไม้แบบ shakehand ถ้าไม่อยู่ในเงื่อนไขนี้ความแม่นยำอาจลดลง
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>ความคืบหน้า (เป้าท่าละ 4 ไฟล์)</h3>
+        <p id="summaryNote" class="small">ยังไม่ได้ดึงข้อมูลจาก Sheet (แสดงเฉพาะไฟล์รอส่งในเครื่อง)</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ผู้ตี</th>
+                <th>ท็อปสปิน</th>
+                <th>ผลัก</th>
+                <th>บล็อก</th>
+                <th>ฟลิก</th>
+                <th>ตีรุก</th>
+              </tr>
+            </thead>
+            <tbody id="progressBody"></tbody>
+          </table>
+        </div>
+        <div id="refSummary" class="small"></div>
+      </div>
+    </section>
+
+    <!-- หน้าบันทึก -->
+    <section id="scrRecord" class="screen" hidden>
+      <div class="panel">
+        <h2>บันทึกไฟล์สวิง / ท่านิ่ง</h2>
+        <div class="small">ผู้ตีปัจจุบัน: <strong id="recPlayerLabel">p1</strong></div>
+        <div class="label">เลือกท่าตี (เป้าไฟล์ละ 6 สวิง)</div>
+        <div id="techChips" class="chip-grid"></div>
+        <div class="label">หรือเลือกท่านิ่งอ้างอิง (นิ่งอย่างน้อย 5 วินาที)</div>
+        <div id="refChips" class="chip-grid"></div>
+        <div id="refGuide" class="notice notice-info" hidden></div>
+
+        <div class="stat-grid">
+          <div class="stat-box"><div class="k">สถานะ</div><div id="recState" class="v">พร้อมบันทึก</div></div>
+          <div class="stat-box"><div class="k">เวลา</div><div id="recSec" class="v">0.0 วินาที</div></div>
+          <div class="stat-box"><div class="k">แถว</div><div id="recRows" class="v">0</div></div>
+          <div class="stat-box"><div class="k">แพ็กเก็ตหาย</div><div id="recLost" class="v">0</div></div>
+        </div>
+
+        <div class="row">
+          <button id="btnRecStart" class="btn btn-primary" type="button">เริ่มบันทึก</button>
+          <button id="btnRecStop" class="btn btn-stop" type="button" disabled>หยุดบันทึก</button>
+        </div>
+      </div>
+
+      <div id="recResultPanel" class="panel" hidden>
+        <h3>ผลตรวจคุณภาพ</h3>
+        <div id="recResultMsg" class="notice"></div>
+        <div id="recMetaGrid" class="stat-grid"></div>
+        <div id="recActualRow" class="row" hidden>
+          <label class="field">
+            <span class="label">จำนวนสวิงที่ตีจริง (แก้ได้ถ้าไม่ตรง)</span>
+            <input id="actualStrokesInput" type="number" min="0" max="50" value="6">
+          </label>
+        </div>
+        <div id="recAcceptActions" class="row" hidden>
+          <button id="btnQueueAdd" class="btn btn-primary" type="button">ยืนยันและเข้าคิวส่ง</button>
+          <button id="btnDiscardLocal" class="btn btn-danger" type="button">ทิ้งและบันทึกใหม่</button>
+        </div>
+        <div id="recRejectActions" class="row" hidden>
+          <button id="btnReRecord" class="btn btn-primary" type="button">บันทึกใหม่</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- หน้าคิวส่ง -->
+    <section id="scrQueue" class="screen" hidden>
+      <div class="panel">
+        <div class="row-between">
+          <h2>คิวส่งข้อมูล</h2>
+          <button id="btnFlushNow" class="btn btn-primary btn-sm" type="button">ส่งตอนนี้</button>
+        </div>
+        <div id="queueStatus" class="small">กำลังโหลดคิว...</div>
+        <div id="queueList" style="display:grid;gap:8px;"></div>
+      </div>
+      <div class="panel">
+        <h3>ประวัติส่งสำเร็จล่าสุด</h3>
+        <div id="sentList" style="display:grid;gap:6px;"></div>
+      </div>
+    </section>
+
+    <!-- หน้าทดสอบ 3 ข้อ -->
+    <section id="scrTests" class="screen" hidden>
+      <div class="panel">
+        <h2>โหมดทดสอบภาคสนาม (3 ตัวชี้วัด)</h2>
+        <div class="small">ผู้ทดสอบ: <strong id="testPlayerLabel">p1</strong> · โมเดล: <span id="testModelLabel">-</span></div>
+      </div>
+
+      <!-- ทดสอบ 1: เวลาตอบสนอง -->
+      <div class="panel">
+        <h3>1. เวลาตอบสนอง (เป้า >= 20 สวิง, p95 <= 1,000 ms)</h3>
+        <div class="stat-grid">
+          <div class="stat-box"><div class="k">นับได้</div><div id="latCount" class="v">0</div></div>
+          <div class="stat-box"><div class="k">ท่าล่าสุด</div><div id="latLastLabel" class="v">-</div></div>
+          <div class="stat-box"><div class="k">หน่วงล่าสุด</div><div id="latLastMs" class="v">-</div></div>
+        </div>
+        <div class="row">
+          <button id="btnLatStart" class="btn btn-primary btn-sm" type="button">เริ่มทดสอบ</button>
+          <button id="btnLatStop" class="btn btn-stop btn-sm" type="button" disabled>จบและสรุปผล</button>
+          <button id="btnLatUpload" class="btn btn-info btn-sm" type="button" disabled>ส่งผลเข้าคิว</button>
+        </div>
+        <div id="latSummary" class="notice" hidden></div>
+      </div>
+
+      <!-- ทดสอบ 2: ความเสถียรบลูทูธ -->
+      <div class="panel">
+        <h3>2. ความเสถียรบลูทูธ (เกณฑ์ค่าเฉลี่ย 95-105 Hz)</h3>
+        <div class="row">
+          <label class="field">
+            <span class="label">ระยะเวลาทดสอบ (วินาที, ค่าเริ่ม 300)</span>
+            <input id="stabDurationInput" type="number" min="10" max="1800" value="300">
+          </label>
+          <div class="stat-box"><div class="k">เวลาที่ผ่านไป</div><div id="stabElapsed" class="v">0 วินาที</div></div>
+        </div>
+        <div class="row">
+          <button id="btnStabStart" class="btn btn-primary btn-sm" type="button">เริ่มทดสอบ</button>
+          <button id="btnStabStop" class="btn btn-stop btn-sm" type="button" disabled>จบและสรุปผล</button>
+          <button id="btnStabUpload" class="btn btn-info btn-sm" type="button" disabled>ส่งผลเข้าคิว</button>
+        </div>
+        <div id="stabSummary" class="notice" hidden></div>
+      </div>
+
+      <!-- ทดสอบ 3: ถือนิ่งและขยับมือ -->
+      <div class="panel">
+        <h3>3. ถือนิ่งและขยับมือเบาๆ (เป้า 0 สวิง)</h3>
+        <div class="row">
+          <label class="field">
+            <span class="label">ช่วงทดสอบ (30 วินาที)</span>
+            <select id="stillPhaseSelect">
+              <option value="still">ถือนิ่ง 30 วินาที (still)</option>
+              <option value="hand">ขยับมือเบาๆ 30 วินาที (hand)</option>
+            </select>
+          </label>
+          <div class="stat-box"><div class="k">เวลาที่ผ่านไป</div><div id="stillElapsed" class="v">0 วินาที</div></div>
+        </div>
+        <div class="row">
+          <button id="btnStillStart" class="btn btn-primary btn-sm" type="button">เริ่ม 30 วินาที</button>
+          <button id="btnStillStop" class="btn btn-stop btn-sm" type="button" disabled>จบและสรุปผล</button>
+          <button id="btnStillUpload" class="btn btn-info btn-sm" type="button" disabled>ส่งผลเข้าคิว</button>
+        </div>
+        <div id="stillSummary" class="notice" hidden></div>
+      </div>
+    </section>
+
+    <!-- หน้าตั้งค่า -->
+    <section id="scrSettings" class="screen" hidden>
+      <div class="panel">
+        <h2>ตั้งค่าการเชื่อมต่อ Apps Script</h2>
+        <p class="small">ค่าที่กรอกจะเก็บไว้ในเบราว์เซอร์เครื่องนี้เท่านั้น (<code>localStorage</code>)</p>
+        <label class="field">
+          <span class="label">URL ของ Web App (ลงท้ายด้วย /exec)</span>
+          <input id="cfgUrl" type="url" placeholder="https://.../exec" autocomplete="off">
+        </label>
+        <label class="field">
+          <span class="label">โทเคน (TOKEN)</span>
+          <input id="cfgToken" type="password" placeholder="โทเคนความยาว >= 24 ตัว" autocomplete="off">
+        </label>
+        <div class="row">
+          <button id="btnSaveCfg" class="btn btn-primary" type="button">บันทึกการตั้งค่า</button>
+          <button id="btnTestCfg" class="btn btn-info" type="button">ทดสอบการเชื่อมต่อ</button>
+        </div>
+        <div id="cfgStatus" class="notice" hidden></div>
+      </div>
+      <div class="panel">
+        <h3>ข้อมูลระบบ</h3>
+        <div id="sysInfo" class="small">กำลังโหลด...</div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="เมนูหลัก">
+    <button class="tab" type="button" data-scr="scrHome" aria-selected="true">หน้าหลัก</button>
+    <button class="tab" type="button" data-scr="scrRecord" aria-selected="false">บันทึก</button>
+    <button class="tab" type="button" data-scr="scrQueue" aria-selected="false">คิวส่ง (0)</button>
+    <button class="tab" type="button" data-scr="scrTests" aria-selected="false">ทดสอบ</button>
+    <button class="tab" type="button" data-scr="scrSettings" aria-selected="false">ตั้งค่า</button>
+  </nav>
+
+  <script src="ble.js"></script>
+  <script src="stream.js"></script>
+  <script src="live_segmenter.js"></script>
+  <script src="predict.js"></script>
+  <script src="practice.js"></script>
+  <script src="recorder.js"></script>
+  <script src="uploader.js"></script>
+  <script src="tests_mode.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

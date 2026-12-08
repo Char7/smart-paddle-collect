@@ -1,0 +1,679 @@
+// UI wiring for SmartPaddle Collect app (no framework, offline-first).
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var TECH_LABELS = {
+    topspin: "ท็อปสปิน",
+    push: "ผลัก",
+    block: "บล็อก",
+    flick: "ฟลิก",
+    attack: "ตีรุก",
+    ref_flat: "วางราบ (หงายแดง)",
+    ref_side: "ตะแคง (ขอบล่าง)",
+    ref_vertical: "ตั้งตรง (ด้ามล่าง)"
+  };
+  var REF_HELP = {
+    ref_flat: "วางไม้ราบบนโต๊ะ หงายด้านยางแดงขึ้น นิ่งอย่างน้อย 5 วินาที (az ~ +1 g)",
+    ref_side: "วางไม้ตะแคงให้ขอบไม้อยู่ด้านล่าง นิ่งอย่างน้อย 5 วินาที (|ay| ~ 1 g)",
+    ref_vertical: "ตั้งไม้ตรงให้ปลายด้ามอยู่ด้านล่าง นิ่งอย่างน้อย 5 วินาที (ax ~ -1 g)"
+  };
+
+  function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } }
+
+  function shortUa() {
+    var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+    if (/iPad|iPhone|iPod/i.test(ua)) return "iOS";
+    if (/Android/i.test(ua)) return "Android";
+    return "Desktop";
+  }
+
+  var state = {
+    connected: false,
+    ble: new PaddleBLE(),
+    model: null,
+    rules: null,
+    player: "p1",
+    ageGroup: "child",
+    selectedTech: "topspin",
+    recorder: null,
+    recStartMs: 0,
+    recTimer: null,
+    lastResult: null,
+    activeTest: null, // { kind: "latency"|"stability"|"still", inst, timer, endMs, lastOut }
+    lastLatOut: null,
+    lastStabOut: null,
+    lastStillOut: null,
+    rateHz: 0,
+    lastRowMs: 0,
+    lastTimeUs: null,
+    battPct: null,
+    prevBleLost: 0,
+    summaryCounts: {},
+    queue: null,
+    api: null
+  };
+
+  function buildApi() {
+    state.api = new Api({ url: lsGet("collect.url"), token: lsGet("collect.token") });
+    if (state.queue) state.queue.api = state.api;
+  }
+
+  function showScreen(id) {
+    var screens = ["scrHome", "scrRecord", "scrQueue", "scrTests", "scrSettings"];
+    for (var i = 0; i < screens.length; i++) {
+      $(screens[i]).hidden = (screens[i] !== id);
+    }
+    var tabs = document.querySelectorAll(".tab");
+    for (i = 0; i < tabs.length; i++) {
+      tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-scr") === id ? "true" : "false");
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function updateConnBar() {
+    var el = $("connStatus");
+    if (state.connected) {
+      el.textContent = "เชื่อมต่อไม้แล้ว";
+      el.setAttribute("data-state", "on");
+      $("btnConnect").textContent = "ตัดการเชื่อมต่อ";
+    } else {
+      el.textContent = "ยังไม่เชื่อมไม้";
+      el.setAttribute("data-state", "off");
+      $("btnConnect").textContent = "เชื่อมไม้";
+    }
+    var battTxt = state.battPct !== null ? state.battPct + "%" : "-";
+    $("connStats").textContent =
+      "อัตรา " + Math.round(state.rateHz) + " Hz · แบต " + battTxt + " · หาย " + state.ble.counter.lost;
+  }
+
+  function validateAndSetPlayer() {
+    var r = validatePlayer($("playerInput").value);
+    if (!r.ok) {
+      $("playerErr").textContent = r.error;
+      $("playerErr").hidden = false;
+      return false;
+    }
+    $("playerErr").hidden = true;
+    state.player = r.value;
+    $("recPlayerLabel").textContent = state.player;
+    $("testPlayerLabel").textContent = state.player;
+    return true;
+  }
+
+  function renderChips() {
+    var tBox = $("techChips");
+    tBox.innerHTML = "";
+    TECHNIQUES.forEach(function (t) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = TECH_LABELS[t] || t;
+      b.setAttribute("aria-pressed", state.selectedTech === t ? "true" : "false");
+      b.addEventListener("click", function () { selectTech(t); });
+      tBox.appendChild(b);
+    });
+    var rBox = $("refChips");
+    rBox.innerHTML = "";
+    REFS.forEach(function (rf) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = TECH_LABELS[rf] || rf;
+      b.setAttribute("aria-pressed", state.selectedTech === rf ? "true" : "false");
+      b.addEventListener("click", function () { selectTech(rf); });
+      rBox.appendChild(b);
+    });
+  }
+
+  function selectTech(t) {
+    if (state.recorder) return;
+    state.selectedTech = t;
+    renderChips();
+    if (REF_HELP[t]) {
+      $("refGuide").textContent = REF_HELP[t];
+      $("refGuide").hidden = false;
+    } else {
+      $("refGuide").hidden = true;
+    }
+  }
+
+  async function renderQueueAndProgress() {
+    var items = await state.queue.list();
+    var sent = state.queue.getSent();
+    var qTab = document.querySelector('.tab[data-scr="scrQueue"]');
+    if (qTab) qTab.textContent = "คิวส่ง (" + items.length + ")";
+
+    $("queueStatus").textContent = items.length
+      ? "มี " + items.length + " รายการรอส่งอยู่ในเครื่อง (จะลบออกเมื่อเซิร์ฟเวอร์ตอบรับเท่านั้น)"
+      : "ไม่มีไฟล์ค้างส่ง";
+
+    var qBox = $("queueList");
+    qBox.innerHTML = "";
+    items.forEach(function (it) {
+      var div = document.createElement("div");
+      div.className = "queue-item";
+      var label = it.kind + " · " + ((it.meta && it.meta.technique) || (it.meta && it.meta.test_type) || "-") +
+        (it.meta && it.meta.player ? " (" + it.meta.player + ")" : "");
+      div.innerHTML = "<strong></strong><div class='small'></div>";
+      div.querySelector("strong").textContent = label;
+      div.querySelector(".small").textContent =
+        "สถานะ: " + (it.status === "failed" ? "ส่งไม่สำเร็จ" : "รอส่ง") +
+        " · ลองแล้ว " + (it.tries || 0) + " ครั้ง" +
+        (it.last_error ? " · " + it.last_error : "");
+      qBox.appendChild(div);
+    });
+
+    var sBox = $("sentList");
+    sBox.innerHTML = "";
+    if (!sent.length) {
+      sBox.innerHTML = "<p class='small'>ยังไม่มีประวัติการส่งในเครื่อง</p>";
+    } else {
+      sent.slice().reverse().forEach(function (s) {
+        var div = document.createElement("div");
+        div.className = "small";
+        div.textContent = (s.file || s.kind) + (s.duplicate ? " (รับซ้ำอย่างปลอดภัย)" : "") + " — " + s.time.slice(11, 19);
+        sBox.appendChild(div);
+      });
+    }
+
+    // Progress table: merge server counts + pending queue items of kind "file"
+    var merged = JSON.parse(JSON.stringify(state.summaryCounts || {}));
+    var pendingCounts = {};
+    items.forEach(function (it) {
+      if (it.kind !== "file" || !it.meta || !it.meta.player || !it.meta.technique) return;
+      var p = it.meta.player, t = it.meta.technique;
+      if (!pendingCounts[p]) pendingCounts[p] = {};
+      pendingCounts[p][t] = (pendingCounts[p][t] || 0) + 1;
+    });
+
+    var players = new Set([state.player, "p1", "p2", "p3", "p4"]);
+    Object.keys(merged).forEach(function (p) { players.add(p); });
+    Object.keys(pendingCounts).forEach(function (p) { players.add(p); });
+
+    var tbody = $("progressBody");
+    tbody.innerHTML = "";
+    Array.from(players).sort().forEach(function (p) {
+      var tr = document.createElement("tr");
+      var tdP = document.createElement("td");
+      tdP.textContent = p;
+      tr.appendChild(tdP);
+      TECHNIQUES.forEach(function (t) {
+        var srv = (merged[p] && merged[p][t]) || 0;
+        var pend = (pendingCounts[p] && pendingCounts[p][t]) || 0;
+        var td = document.createElement("td");
+        td.textContent = pend ? (srv + "+" + pend + " / " + TARGET_FILES) : (srv + " / " + TARGET_FILES);
+        if (srv >= TARGET_FILES) td.className = "cell-done";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function refreshSummaryFromServer() {
+    if (!state.api.url || !state.api.token) {
+      $("summaryNote").textContent = "ยังไม่ได้ตั้งค่า URL/โทเคน — แสดงเฉพาะไฟล์รอส่งในเครื่อง";
+      await renderQueueAndProgress();
+      return;
+    }
+    $("summaryNote").textContent = "กำลังดึงข้อมูลจาก Sheet...";
+    var res = await state.api.summary();
+    if (res && res.ok) {
+      state.summaryCounts = res.counts || {};
+      lsSet("collect.summaryCache", JSON.stringify(state.summaryCounts));
+      $("summaryNote").textContent = "อัปเดตจาก Sheet แล้ว (รวมกับไฟล์รอส่งในเครื่อง)";
+    } else {
+      $("summaryNote").textContent = "ดึงจาก Sheet ไม่ได้ (" + ((res && res.error) || "ออฟไลน์") + ") — แสดงข้อมูลล่าสุดที่มี";
+    }
+    await renderQueueAndProgress();
+  }
+
+  async function flushQueue(opts) {
+    if (!state.api.url || !state.api.token) {
+      await renderQueueAndProgress();
+      return;
+    }
+    var r = await state.queue.flush(opts);
+    await renderQueueAndProgress();
+    if (r.sent > 0) await refreshSummaryFromServer();
+  }
+
+  // ---------- BLE handling ----------
+  async function toggleConnect() {
+    if (!PaddleBLE.isSupported()) {
+      $("bleWarn").textContent = "เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth กรุณาใช้ Chrome บน Android หรือแอป Bluefy บน iPhone/iPad";
+      $("bleWarn").hidden = false;
+      return;
+    }
+    if (state.connected) {
+      state.ble.disconnect();
+      return;
+    }
+    $("connStatus").textContent = "กำลังเชื่อมไม้...";
+    $("connStatus").setAttribute("data-state", "busy");
+    try {
+      state.prevBleLost = 0;
+      await state.ble.connect(onBleRows, onBleInfo, onBleDisconnect);
+      state.connected = true;
+      updateConnBar();
+    } catch (err) {
+      state.connected = false;
+      updateConnBar();
+      $("bleWarn").textContent = "เชื่อมต่อไม่สำเร็จ: " + (err && err.message ? err.message : String(err));
+      $("bleWarn").hidden = false;
+    }
+  }
+
+  function onBleInfo(text) {
+    var parsed = parseInfoText(text);
+    if (parsed.battPct !== undefined) state.battPct = parsed.battPct;
+    if (state.activeTest && state.activeTest.kind === "stability") {
+      state.activeTest.inst.onInfo(text);
+    }
+    updateConnBar();
+  }
+
+  function onBleDisconnect() {
+    state.connected = false;
+    state.rateHz = 0;
+    if (state.recorder) state.recorder.markDisconnect();
+    if (state.activeTest && state.activeTest.kind === "stability") {
+      state.activeTest.inst.markDisconnect();
+    }
+    updateConnBar();
+  }
+
+  function onBleRows(rows) {
+    var nowMs = Date.now();
+    if (rows.length >= 1) {
+      var lastT = rows[rows.length - 1][0];
+      if (state.lastTimeUs !== null && lastT > state.lastTimeUs) {
+        var dtS = (lastT - state.lastTimeUs) * 1e-6;
+        if (dtS > 0 && dtS < 0.5) {
+          var instRate = rows.length / dtS;
+          state.rateHz = state.rateHz ? (0.9 * state.rateHz + 0.1 * instRate) : instRate;
+        }
+      }
+      state.lastTimeUs = lastT;
+    }
+
+    var lostDelta = Math.max(0, state.ble.counter.lost - state.prevBleLost);
+    state.prevBleLost = state.ble.counter.lost;
+
+    if (state.recorder) {
+      if (lostDelta > 0) state.recorder.addLost(lostDelta);
+      state.recorder.pushRows(rows, nowMs);
+      $("recRows").textContent = String(state.recorder.rows.length);
+      $("recLost").textContent = String(state.recorder.lostPackets);
+    }
+
+    if (state.activeTest) {
+      var at = state.activeTest;
+      if (at.kind === "latency") {
+        var events = at.inst.feed(rows, performance.now());
+        if (events.length) {
+          var lastEv = events[events.length - 1];
+          $("latCount").textContent = String(at.inst._swings.length + at.inst._pending.length);
+          $("latLastLabel").textContent = TECH_LABELS[lastEv.label] || lastEv.label;
+          requestAnimationFrame(function () {
+            at.inst.markDisplayed();
+            var sw = at.inst._swings;
+            if (sw.length) {
+              $("latCount").textContent = String(sw.length);
+              $("latLastMs").textContent = Math.round(sw[sw.length - 1].peak_to_display_ms) + " ms";
+            }
+          });
+        }
+      } else if (at.kind === "stability") {
+        if (state.ble.counter.last !== null) {
+          at.inst.addPacket(state.ble.counter.last);
+        }
+        at.inst.feed(rows, nowMs);
+      } else if (at.kind === "still") {
+        at.inst.feed(rows, nowMs);
+      }
+    }
+
+    updateConnBar();
+  }
+
+  // ---------- Recording ----------
+  function startRec() {
+    if (!validateAndSetPlayer()) {
+      showScreen("scrHome");
+      return;
+    }
+    if (!state.connected) {
+      $("recResultPanel").hidden = false;
+      $("recResultMsg").className = "notice notice-bad";
+      $("recResultMsg").textContent = "กรุณาเชื่อมไม้ทางบลูทูธก่อนเริ่มบันทึก";
+      return;
+    }
+    state.lastResult = null;
+    $("recResultPanel").hidden = true;
+    state.recorder = new Recorder({
+      technique: state.selectedTech,
+      player: state.player,
+      ageGroup: state.ageGroup,
+      ua: shortUa()
+    });
+    state.recStartMs = Date.now();
+    $("recState").textContent = "กำลังบันทึก...";
+    $("recRows").textContent = "0";
+    $("recLost").textContent = "0";
+    $("btnRecStart").disabled = true;
+    $("btnRecStop").disabled = false;
+    state.recTimer = setInterval(function () {
+      $("recSec").textContent = ((Date.now() - state.recStartMs) / 1000).toFixed(1) + " วินาที";
+    }, 100);
+  }
+
+  async function stopRec() {
+    if (!state.recorder) return;
+    clearInterval(state.recTimer);
+    state.recTimer = null;
+    var res = state.recorder.stop();
+    state.recorder = null;
+    state.lastResult = res;
+    $("btnRecStart").disabled = false;
+    $("btnRecStop").disabled = true;
+    $("recState").textContent = res.ok ? "ตรวจแล้ว" : "ไม่ผ่านเกณฑ์";
+    $("recResultPanel").hidden = false;
+
+    var m = res.meta;
+    $("recMetaGrid").innerHTML =
+      "<div class='stat-box'><div class='k'>แถว</div><div class='v'>" + m.rows + "</div></div>" +
+      "<div class='stat-box'><div class='k'>ความถี่</div><div class='v'>" + m.rate_hz + " Hz</div></div>" +
+      "<div class='stat-box'><div class='k'>สวิงที่ตัดได้</div><div class='v'>" + m.detected + "</div></div>" +
+      "<div class='stat-box'><div class='k'>แพ็กเก็ตหาย</div><div class='v'>" + m.lost_packets + "</div></div>";
+
+    if (!res.ok) {
+      $("recResultMsg").className = "notice notice-bad";
+      $("recResultMsg").textContent = res.message;
+      $("recActualRow").hidden = true;
+      $("recAcceptActions").hidden = true;
+      $("recRejectActions").hidden = false;
+      await state.queue.add({
+        kind: "rejected",
+        meta: {
+          technique: m.technique,
+          player: m.player,
+          reason: res.reason,
+          rows: m.rows,
+          lost_packets: m.lost_packets,
+          device: shortUa()
+        }
+      });
+      await renderQueueAndProgress();
+      return;
+    }
+
+    var isRef = m.technique.indexOf("ref_") === 0;
+    var warn = (!isRef && m.detected !== TARGET_STROKES) || (isRef && m.ref_ok === false);
+    $("recResultMsg").className = warn ? "notice notice-warn" : "notice notice-ok";
+    $("recResultMsg").textContent = res.message;
+    $("recActualRow").hidden = isRef;
+    $("actualStrokesInput").value = String(TARGET_STROKES);
+    $("recAcceptActions").hidden = false;
+    $("recRejectActions").hidden = true;
+  }
+
+  async function acceptAndQueue() {
+    if (!state.lastResult || !state.lastResult.ok) return;
+    var res = state.lastResult;
+    var isRef = res.meta.technique.indexOf("ref_") === 0;
+    var meta = Object.assign({}, res.meta, {
+      device: shortUa(),
+      app_version: "v1"
+    });
+    if (!isRef) {
+      meta.actual_strokes = Math.max(0, parseInt($("actualStrokesInput").value || "6", 10) || 0);
+    }
+    await state.queue.add({
+      kind: isRef ? "ref" : "file",
+      meta: meta,
+      csv: res.csv
+    });
+    state.lastResult = null;
+    $("recResultPanel").hidden = true;
+    $("recState").textContent = "เข้าคิวส่งแล้ว";
+    await renderQueueAndProgress();
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      flushQueue();
+    }
+  }
+
+  // ---------- Field Tests (Task 5) ----------
+  function startLatencyTest() {
+    if (!state.connected || !state.model || !state.rules || state.activeTest) return;
+    validateAndSetPlayer();
+    var inst = new LatencyTest({ model: state.model, rules: state.rules, now: function () { return performance.now(); } });
+    state.activeTest = { kind: "latency", inst: inst };
+    $("latCount").textContent = "0";
+    $("latLastLabel").textContent = "-";
+    $("latLastMs").textContent = "-";
+    $("latSummary").hidden = true;
+    $("btnLatStart").disabled = true;
+    $("btnLatStop").disabled = false;
+    $("btnLatUpload").disabled = true;
+  }
+
+  function stopLatencyTest() {
+    if (!state.activeTest || state.activeTest.kind !== "latency") return;
+    var out = state.activeTest.inst.finish();
+    state.activeTest = null;
+    state.lastLatOut = out;
+    $("btnLatStart").disabled = false;
+    $("btnLatStop").disabled = true;
+    $("btnLatUpload").disabled = false;
+    var s = out.summary;
+    $("latSummary").hidden = false;
+    $("latSummary").className = out.pass ? "notice notice-ok" : "notice notice-warn";
+    $("latSummary").textContent =
+      "ผล: " + s.n + " สวิง · median " + s.median_ms + " ms · p95 " + s.p95_ms + " ms · max " + s.max_ms +
+      " ms (ทายโมเดล p95: " + s.predict_p95_ms + " ms) — " + (out.pass ? "ผ่านเกณฑ์" : "ไม่ผ่านเกณฑ์");
+  }
+
+  function startStabilityTest() {
+    if (!state.connected || state.activeTest) return;
+    validateAndSetPlayer();
+    var dur = Math.max(10, parseInt($("stabDurationInput").value || "300", 10) || 300);
+    var inst = new StabilityTest({ durationS: dur });
+    var t0 = Date.now();
+    var timer = setInterval(function () {
+      var el = Math.floor((Date.now() - t0) / 1000);
+      $("stabElapsed").textContent = el + " / " + dur + " วินาที";
+      if (el >= dur) stopStabilityTest();
+    }, 250);
+    state.activeTest = { kind: "stability", inst: inst, timer: timer };
+    $("stabSummary").hidden = true;
+    $("btnStabStart").disabled = true;
+    $("btnStabStop").disabled = false;
+    $("btnStabUpload").disabled = true;
+  }
+
+  function stopStabilityTest() {
+    if (!state.activeTest || state.activeTest.kind !== "stability") return;
+    clearInterval(state.activeTest.timer);
+    var out = state.activeTest.inst.finish();
+    state.activeTest = null;
+    state.lastStabOut = out;
+    $("btnStabStart").disabled = false;
+    $("btnStabStop").disabled = true;
+    $("btnStabUpload").disabled = false;
+    var s = out.summary;
+    $("stabSummary").hidden = false;
+    $("stabSummary").className = out.pass ? "notice notice-ok" : "notice notice-warn";
+    $("stabSummary").textContent =
+      "ผล: ได้รับ " + s.received + " หาย " + s.lost + " (" + s.lost_pct + "%) · เฉลี่ย " + s.mean_rate_hz +
+      " Hz · ต่ำสุดต่อ 10 วิ " + s.min_rate_hz_10s + " Hz · หลุด " + s.disconnects + " · รีเซ็ต " + s.resets +
+      " — " + (out.pass ? "ผ่านเกณฑ์" : "ไม่ผ่านเกณฑ์");
+  }
+
+  function startStillTest() {
+    if (!state.connected || !state.rules || state.activeTest) return;
+    validateAndSetPlayer();
+    var phase = $("stillPhaseSelect").value;
+    var dur = 30;
+    var inst = new StillTest({ phase: phase, durationS: dur, rules: state.rules });
+    var t0 = Date.now();
+    var timer = setInterval(function () {
+      var el = Math.floor((Date.now() - t0) / 1000);
+      $("stillElapsed").textContent = el + " / 30 วินาที";
+      if (el >= dur) stopStillTest();
+    }, 250);
+    state.activeTest = { kind: "still", inst: inst, timer: timer };
+    $("stillSummary").hidden = true;
+    $("btnStillStart").disabled = true;
+    $("btnStillStop").disabled = false;
+    $("btnStillUpload").disabled = true;
+  }
+
+  function stopStillTest() {
+    if (!state.activeTest || state.activeTest.kind !== "still") return;
+    clearInterval(state.activeTest.timer);
+    var out = state.activeTest.inst.finish();
+    state.activeTest = null;
+    state.lastStillOut = out;
+    $("btnStillStart").disabled = false;
+    $("btnStillStop").disabled = true;
+    $("btnStillUpload").disabled = false;
+    var s = out.summary;
+    $("stillSummary").hidden = false;
+    $("stillSummary").className = out.pass ? "notice notice-ok" : "notice notice-warn";
+    $("stillSummary").textContent =
+      "ผล (" + s.phase + "): ตรวจจับก่อนผ่านด่าน " + s.segmenter_peaks + " จุด · นับเป็นสวิง " + s.counted_swings +
+      " ครั้ง — " + (out.pass ? "ผ่านเกณฑ์ (0 ครั้ง)" : "ไม่ผ่านเกณฑ์");
+  }
+
+  async function uploadTestResult(type, out, btnEl) {
+    if (!out) return;
+    await state.queue.add({
+      kind: "test",
+      meta: {
+        test_type: type,
+        player: state.player,
+        device: shortUa(),
+        model_version: (state.model && state.model.version) || "unknown",
+        summary_json: JSON.stringify(out.summary),
+        pass: out.pass
+      },
+      csv: out.csv
+    });
+    btnEl.disabled = true;
+    await renderQueueAndProgress();
+    if (typeof navigator !== "undefined" && navigator.onLine) flushQueue();
+  }
+
+  // ---------- Init ----------
+  async function init() {
+    var store = typeof indexedDB !== "undefined" ? new IdbStore() : new MemoryStore();
+    state.queue = new Queue({ store: store, api: new Api({}) });
+    $("cfgUrl").value = lsGet("collect.url");
+    $("cfgToken").value = lsGet("collect.token");
+    try {
+      var cachedSum = lsGet("collect.summaryCache");
+      if (cachedSum) state.summaryCounts = JSON.parse(cachedSum);
+    } catch (_) { /* ignore */ }
+    buildApi();
+
+    if (!PaddleBLE.isSupported()) {
+      $("bleWarn").textContent = "หมายเหตุ: เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth (ใช้ Chrome บน Android หรือ Bluefy บน iPhone/iPad เพื่อเชื่อมไม้)";
+      $("bleWarn").hidden = false;
+    }
+
+    var tabs = document.querySelectorAll(".tab");
+    for (var i = 0; i < tabs.length; i++) {
+      (function (tab) {
+        tab.addEventListener("click", function () { showScreen(tab.getAttribute("data-scr")); });
+      })(tabs[i]);
+    }
+
+    $("btnConnect").addEventListener("click", toggleConnect);
+    $("playerInput").addEventListener("input", function () { validateAndSetPlayer(); renderQueueAndProgress(); });
+    $("ageGroup").addEventListener("change", function () { state.ageGroup = $("ageGroup").value; });
+    $("btnRefreshSummary").addEventListener("click", refreshSummaryFromServer);
+
+    $("btnRecStart").addEventListener("click", startRec);
+    $("btnRecStop").addEventListener("click", stopRec);
+    $("btnQueueAdd").addEventListener("click", acceptAndQueue);
+    $("btnDiscardLocal").addEventListener("click", function () {
+      state.lastResult = null;
+      $("recResultPanel").hidden = true;
+      $("recState").textContent = "พร้อมบันทึก";
+    });
+    $("btnReRecord").addEventListener("click", function () {
+      state.lastResult = null;
+      $("recResultPanel").hidden = true;
+      $("recState").textContent = "พร้อมบันทึก";
+    });
+
+    $("btnFlushNow").addEventListener("click", function () { flushQueue({ retryAuth: true }); });
+
+    $("btnLatStart").addEventListener("click", startLatencyTest);
+    $("btnLatStop").addEventListener("click", stopLatencyTest);
+    $("btnLatUpload").addEventListener("click", function () { uploadTestResult("latency", state.lastLatOut, $("btnLatUpload")); });
+
+    $("btnStabStart").addEventListener("click", startStabilityTest);
+    $("btnStabStop").addEventListener("click", stopStabilityTest);
+    $("btnStabUpload").addEventListener("click", function () { uploadTestResult("stability", state.lastStabOut, $("btnStabUpload")); });
+
+    $("btnStillStart").addEventListener("click", startStillTest);
+    $("btnStillStop").addEventListener("click", stopStillTest);
+    $("btnStillUpload").addEventListener("click", function () { uploadTestResult("still", state.lastStillOut, $("btnStillUpload")); });
+
+    $("btnSaveCfg").addEventListener("click", function () {
+      lsSet("collect.url", $("cfgUrl").value.trim());
+      lsSet("collect.token", $("cfgToken").value.trim());
+      buildApi();
+      $("cfgStatus").className = "notice notice-ok";
+      $("cfgStatus").textContent = "บันทึกการตั้งค่าในเครื่องแล้ว";
+      $("cfgStatus").hidden = false;
+    });
+
+    $("btnTestCfg").addEventListener("click", async function () {
+      lsSet("collect.url", $("cfgUrl").value.trim());
+      lsSet("collect.token", $("cfgToken").value.trim());
+      buildApi();
+      $("cfgStatus").className = "notice notice-info";
+      $("cfgStatus").textContent = "กำลังทดสอบการเชื่อมต่อ...";
+      $("cfgStatus").hidden = false;
+      var res = await state.api.ping();
+      if (res && res.ok) {
+        $("cfgStatus").className = "notice notice-ok";
+        $("cfgStatus").textContent = "เชื่อมต่อสำเร็จ (" + (res.version || "ok") + ")";
+        refreshSummaryFromServer();
+      } else {
+        $("cfgStatus").className = "notice notice-bad";
+        $("cfgStatus").textContent = "เชื่อมต่อไม่สำเร็จ: " + ((res && res.error) || "ไม่ทราบสาเหตุ");
+      }
+    });
+
+    renderChips();
+    updateConnBar();
+
+    try {
+      var resArr = await Promise.all([fetch("model.json"), fetch("coach_rules.json")]);
+      state.model = await resArr[0].json();
+      state.rules = await resArr[1].json();
+      $("testModelLabel").textContent = state.model.version || "-";
+      $("sysInfo").textContent = "โมเดล: " + (state.model.version || "-") + " · แอป: collect-app v1";
+    } catch (err) {
+      $("sysInfo").textContent = "โหลด model.json / coach_rules.json ไม่สำเร็จ";
+    }
+
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* optional in preview */ });
+    }
+    window.addEventListener("online", function () { flushQueue(); });
+
+    await renderQueueAndProgress();
+    if (typeof navigator !== "undefined" && navigator.onLine && state.api.url && state.api.token) {
+      await flushQueue();
+      await refreshSummaryFromServer();
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

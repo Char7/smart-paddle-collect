@@ -22,6 +22,22 @@
   function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } }
 
+  // Keep the screen on while recording / testing (BLE callbacks may pause when the phone locks).
+  var wakeLock = null;
+  async function acquireWakeLock() {
+    try {
+      if (!wakeLock && typeof navigator !== "undefined" && navigator.wakeLock) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", function () { wakeLock = null; });
+      }
+    } catch (_) { wakeLock = null; }
+  }
+  function releaseWakeLock() {
+    if (state.recorder || state.activeTest) return;
+    try { if (wakeLock) wakeLock.release(); } catch (_) { /* ignore */ }
+    wakeLock = null;
+  }
+
   function shortUa() {
     var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
     if (/iPad|iPhone|iPod/i.test(ua)) return "iOS";
@@ -34,7 +50,7 @@
     ble: new PaddleBLE(),
     model: null,
     rules: null,
-    player: "p1",
+    player: "",
     ageGroup: "child",
     selectedTech: "topspin",
     recorder: null,
@@ -188,7 +204,8 @@
       pendingCounts[p][t] = (pendingCounts[p][t] || 0) + 1;
     });
 
-    var players = new Set([state.player, "p1", "p2", "p3", "p4"]);
+    var players = new Set(["p1", "p2", "p3", "p4"]);
+    if (state.player) players.add(state.player);
     Object.keys(merged).forEach(function (p) { players.add(p); });
     Object.keys(pendingCounts).forEach(function (p) { players.add(p); });
 
@@ -275,6 +292,8 @@
   }
 
   function onBleDisconnect() {
+    // ble.js adds a listener per connect() on the same BluetoothDevice; ignore repeats of one drop.
+    if (!state.connected) return;
     state.connected = false;
     state.rateHz = 0;
     if (state.recorder) state.recorder.markDisconnect();
@@ -316,14 +335,14 @@
           var lastEv = events[events.length - 1];
           $("latCount").textContent = String(at.inst._swings.length + at.inst._pending.length);
           $("latLastLabel").textContent = TECH_LABELS[lastEv.label] || lastEv.label;
-          requestAnimationFrame(function () {
+          requestAnimationFrame(function () { requestAnimationFrame(function () {
             at.inst.markDisplayed();
             var sw = at.inst._swings;
             if (sw.length) {
               $("latCount").textContent = String(sw.length);
               $("latLastMs").textContent = Math.round(sw[sw.length - 1].peak_to_display_ms) + " ms";
             }
-          });
+          }); });
         }
       } else if (at.kind === "stability") {
         if (state.ble.counter.last !== null) {
@@ -350,8 +369,15 @@
       $("recResultMsg").textContent = "กรุณาเชื่อมไม้ทางบลูทูธก่อนเริ่มบันทึก";
       return;
     }
+    if (state.lastResult && state.lastResult.ok) {
+      $("recResultPanel").hidden = false;
+      $("recResultMsg").className = "notice notice-warn";
+      $("recResultMsg").textContent = "ยังมีไฟล์ที่ผ่านเกณฑ์รอการยืนยัน กด \"ยืนยันและเข้าคิวส่ง\" หรือ \"ทิ้งและบันทึกใหม่\" ก่อน";
+      return;
+    }
     state.lastResult = null;
     $("recResultPanel").hidden = true;
+    acquireWakeLock();
     state.recorder = new Recorder({
       technique: state.selectedTech,
       player: state.player,
@@ -376,7 +402,9 @@
     var res = state.recorder.stop();
     state.recorder = null;
     state.lastResult = res;
-    $("btnRecStart").disabled = false;
+    releaseWakeLock();
+    // A good result must be confirmed or discarded before the next recording (no silent loss).
+    $("btnRecStart").disabled = !!res.ok;
     $("btnRecStop").disabled = true;
     $("recState").textContent = res.ok ? "ตรวจแล้ว" : "ไม่ผ่านเกณฑ์";
     $("recResultPanel").hidden = false;
@@ -415,6 +443,7 @@
     $("recResultMsg").textContent = res.message;
     $("recActualRow").hidden = isRef;
     $("actualStrokesInput").value = String(TARGET_STROKES);
+    $("btnQueueAdd").disabled = false;
     $("recAcceptActions").hidden = false;
     $("recRejectActions").hidden = true;
   }
@@ -422,6 +451,9 @@
   async function acceptAndQueue() {
     if (!state.lastResult || !state.lastResult.ok) return;
     var res = state.lastResult;
+    // Claim the result before any await so a double tap cannot queue it twice.
+    state.lastResult = null;
+    $("btnQueueAdd").disabled = true;
     var isRef = res.meta.technique.indexOf("ref_") === 0;
     var meta = Object.assign({}, res.meta, {
       device: shortUa(),
@@ -435,8 +467,8 @@
       meta: meta,
       csv: res.csv
     });
-    state.lastResult = null;
     $("recResultPanel").hidden = true;
+    $("btnRecStart").disabled = false;
     $("recState").textContent = "เข้าคิวส่งแล้ว";
     await renderQueueAndProgress();
     if (typeof navigator !== "undefined" && navigator.onLine) {
@@ -447,7 +479,8 @@
   // ---------- Field Tests (Task 5) ----------
   function startLatencyTest() {
     if (!state.connected || !state.model || !state.rules || state.activeTest) return;
-    validateAndSetPlayer();
+    if (!validateAndSetPlayer()) { showScreen("scrHome"); return; }
+    acquireWakeLock();
     var inst = new LatencyTest({ model: state.model, rules: state.rules, now: function () { return performance.now(); } });
     state.activeTest = { kind: "latency", inst: inst };
     $("latCount").textContent = "0";
@@ -463,6 +496,7 @@
     if (!state.activeTest || state.activeTest.kind !== "latency") return;
     var out = state.activeTest.inst.finish();
     state.activeTest = null;
+    releaseWakeLock();
     state.lastLatOut = out;
     $("btnLatStart").disabled = false;
     $("btnLatStop").disabled = true;
@@ -477,7 +511,8 @@
 
   function startStabilityTest() {
     if (!state.connected || state.activeTest) return;
-    validateAndSetPlayer();
+    if (!validateAndSetPlayer()) { showScreen("scrHome"); return; }
+    acquireWakeLock();
     var dur = Math.max(10, parseInt($("stabDurationInput").value || "300", 10) || 300);
     var inst = new StabilityTest({ durationS: dur });
     var t0 = Date.now();
@@ -498,6 +533,7 @@
     clearInterval(state.activeTest.timer);
     var out = state.activeTest.inst.finish();
     state.activeTest = null;
+    releaseWakeLock();
     state.lastStabOut = out;
     $("btnStabStart").disabled = false;
     $("btnStabStop").disabled = true;
@@ -513,7 +549,8 @@
 
   function startStillTest() {
     if (!state.connected || !state.rules || state.activeTest) return;
-    validateAndSetPlayer();
+    if (!validateAndSetPlayer()) { showScreen("scrHome"); return; }
+    acquireWakeLock();
     var phase = $("stillPhaseSelect").value;
     var dur = 30;
     var inst = new StillTest({ phase: phase, durationS: dur, rules: state.rules });
@@ -535,6 +572,7 @@
     clearInterval(state.activeTest.timer);
     var out = state.activeTest.inst.finish();
     state.activeTest = null;
+    releaseWakeLock();
     state.lastStillOut = out;
     $("btnStillStart").disabled = false;
     $("btnStillStop").disabled = true;
@@ -548,7 +586,8 @@
   }
 
   async function uploadTestResult(type, out, btnEl) {
-    if (!out) return;
+    if (!out || btnEl.disabled) return;
+    btnEl.disabled = true; // before the await: a double tap must not queue the result twice
     await state.queue.add({
       kind: "test",
       meta: {
@@ -561,7 +600,6 @@
       },
       csv: out.csv
     });
-    btnEl.disabled = true;
     await renderQueueAndProgress();
     if (typeof navigator !== "undefined" && navigator.onLine) flushQueue();
   }
@@ -569,6 +607,10 @@
   // ---------- Init ----------
   async function init() {
     var store = typeof indexedDB !== "undefined" ? new IdbStore() : new MemoryStore();
+    // Ask the browser not to evict the offline queue (IndexedDB) under storage pressure.
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    } catch (_) { /* ignore */ }
     state.queue = new Queue({ store: store, api: new Api({}) });
     $("cfgUrl").value = lsGet("collect.url");
     $("cfgToken").value = lsGet("collect.token");
@@ -600,6 +642,7 @@
     $("btnQueueAdd").addEventListener("click", acceptAndQueue);
     $("btnDiscardLocal").addEventListener("click", function () {
       state.lastResult = null;
+      $("btnRecStart").disabled = false;
       $("recResultPanel").hidden = true;
       $("recState").textContent = "พร้อมบันทึก";
     });
@@ -667,6 +710,9 @@
       navigator.serviceWorker.register("sw.js").catch(function () { /* optional in preview */ });
     }
     window.addEventListener("online", function () { flushQueue(); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && (state.recorder || state.activeTest)) acquireWakeLock();
+    });
 
     await renderQueueAndProgress();
     if (typeof navigator !== "undefined" && navigator.onLine && state.api.url && state.api.token) {

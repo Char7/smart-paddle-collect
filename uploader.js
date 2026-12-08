@@ -203,10 +203,21 @@
   };
 
   Queue.prototype.flush = async function (opts) {
-    if (this._flushing) return this._flushing;
+    var retryAuthReq = Boolean(opts && opts.retryAuth);
+    if (this._flushing) {
+      // A manual "retry with new token" must not be swallowed by an automatic flush already running.
+      if (!retryAuthReq) return this._flushing;
+      try { await this._flushing; } catch (e) { /* ignore, run our own pass */ }
+      if (this._flushing) return this.flush(opts);
+    }
     var self = this;
     this._flushing = (async function () {
-      var items = await self.store.getAll();
+      var items = (await self.store.getAll()).slice();
+      // Oldest first, so files reach the Sheet in the order they were recorded.
+      items.sort(function (a, b) {
+        var ca = String(a.created_at || ""), cb = String(b.created_at || "");
+        return ca < cb ? -1 : (ca > cb ? 1 : 0);
+      });
       var sent = 0;
       var failed = 0;
       var retryAuth = Boolean(opts && opts.retryAuth);

@@ -260,6 +260,18 @@ assert.ok(fs.existsSync(codePath), "missing apps_script/Code.gs");
   assert.equal(future.files.length, 0);
 })();
 
+(function test_list_since_works_when_sheet_returns_date_cells() {
+  const h = makeHarness();
+  h.post({ action: "upload", token: h.token, upload_id: "d1", kind: "file", meta: { technique: "push", player: "p1" }, csv: "a" });
+  // Real Sheets auto-converts the ISO timestamp in column A into a Date object
+  h.sheets.get("files")._rows[1][0] = new Date("2026-12-08T03:00:00Z");
+  const before = h.post({ action: "list", token: h.token, since: "2026-12-08T02:00:00Z" });
+  assert.equal(before.files.length, 1);
+  assert.equal(before.files[0].time, "2026-12-08T03:00:00.000Z");
+  const after = h.post({ action: "list", token: h.token, since: "2026-12-08T04:00:00Z" });
+  assert.equal(after.files.length, 0);
+})();
+
 (function test_rejected_and_bench_store_rows_only() {
   const h = makeHarness();
   const rRej = h.post({
@@ -314,4 +326,4 @@ assert.ok(fs.existsSync(codePath), "missing apps_script/Code.gs");
   assert.equal(lastLock, "releaseLock");
 })();
 
-console.log("OK apps_script (8 tests)");
+console.log("OK apps_script (9 tests)");

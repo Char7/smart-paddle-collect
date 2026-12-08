@@ -31,7 +31,11 @@
   function formatNowIso(nowIso) {
     if (typeof nowIso === "function") return String(nowIso());
     if (typeof nowIso === "string" && nowIso) return nowIso;
-    return new Date().toISOString().slice(0, 19);
+    var d = new Date();
+    function p2(x) { return (x < 10 ? "0" : "") + x; }
+    // Local wall-clock time (the phone's timezone), same shape as server.py file_start.
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) +
+      "T" + p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds());
   }
 
   function Recorder(opts) {
@@ -223,8 +227,9 @@
     lines[1] = "# source=collect-app v1 lost_packets=" + this.lostPackets + " resets=" + this.resets + (this.ua ? " ua=" + this.ua : "");
     for (i = 0; i < n; i++) {
       var row = this.rows[i];
+      // Column 0 is the unwrapped board time so it stays monotonic across a u32 wrap.
       lines[i + 2] =
-        row[0] + "," + row[1] + "," +
+        this._tUnwrappedUs[i] + "," + row[1] + "," +
         row[2].toFixed(5) + "," + row[3].toFixed(5) + "," + row[4].toFixed(5) + "," +
         row[5].toFixed(5) + "," + row[6].toFixed(5) + "," + row[7].toFixed(5);
     }

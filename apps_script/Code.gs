@@ -215,7 +215,10 @@ function handleList_(obj) {
   var out = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
-    var tStr = String(r[0] || "");
+    // Sheets turns ISO text into a Date cell; convert back so since-filtering keeps working.
+    var tStr = Object.prototype.toString.call(r[0]) === "[object Date]"
+      ? r[0].toISOString()
+      : String(r[0] || "");
     if (sinceMs !== null && isFinite(sinceMs)) {
       var rMs = Date.parse(tStr);
       if (isFinite(rMs) && rMs < sinceMs) continue;

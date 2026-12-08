@@ -322,8 +322,10 @@
       }
       for (var s = 0; s < strokes.length; s++) {
         var st = strokes[s];
-        if (st.tS <= this._startTs + this.gate.warmup_s) continue;
+        // Raw segmenter peaks are counted from the start (what LiveSegmenter alone would fire);
+        // counted swings follow the webapp: skip warmup, then apply the swing gate.
         this.segmenterPeaks++;
+        if (st.tS <= this._startTs + this.gate.warmup_s) continue;
         if (Practice.gateOk(st, this.gate)) {
           this.countedSwings++;
           countedNow.push(st);

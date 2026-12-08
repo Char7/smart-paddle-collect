@@ -121,6 +121,17 @@ function makeDummyRows(n, startTimeUs = 1000000, startSample = 100) {
   assert.equal(resWrap.ok, true, "wrap should not fail: " + resWrap.message);
   assert.equal(resWrap.meta.resets, 0);
   assert.ok(resWrap.meta.rate_hz >= 95 && resWrap.meta.rate_hz <= 105, "wrap rate=" + resWrap.meta.rate_hz);
+  // CSV column 0 must stay monotonic across the u32 wrap (unwrapped board time)
+  const csvTimes = resWrap.csv.split("\n").filter((l) => l && l[0] !== "#").map((l) => Number(l.split(",")[0]));
+  assert.equal(csvTimes.length, 120);
+  for (let k = 1; k < csvTimes.length; k++) {
+    assert.ok(csvTimes[k] > csvTimes[k - 1], "csv time not monotonic at row " + k);
+  }
+  // Default file_start is local wall-clock time YYYY-MM-DDTHH:MM:SS
+  const recNow = new Recorder({ technique: "topspin", player: "p1" });
+  const d = new Date();
+  assert.match(recNow.fileStart, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+  assert.equal(Number(recNow.fileStart.slice(11, 13)), d.getHours());
 
   // Real backwards jump of 1,000,000 us -> board_reset
   const rowsReset = makeDummyRows(60, 5000000, 10);

@@ -130,6 +130,17 @@ function parseFixtureRows(name) {
   assert.equal(out.pass, false);
 })();
 
+// 5b. test_still_warmup_peak_counts_as_segmenter_peak_only
+(function test_still_warmup_peak_counts_as_segmenter_peak_only() {
+  const still = new StillTest({ phase: "hand", durationS: 30, rules, now: () => 1000 });
+  let fed = 0;
+  still.seg = { push: () => (fed++ === 0 ? [{ tS: 0.5, gyroPeak: 900, accPeak: 5 }] : []) };
+  still.feed([[0, 0, 0, 0, 1, 0, 0, 0], [10000, 1, 0, 0, 1, 0, 0, 0]], 1000);
+  const out = still.finish();
+  assert.equal(out.summary.segmenter_peaks, 1, "a peak inside warmup is still a raw segmenter peak");
+  assert.equal(out.summary.counted_swings, 0, "a peak inside warmup is never a counted swing");
+})();
+
 // 6. test_percentile_matches_numpy
 (function test_percentile_matches_numpy() {
   assert.ok(Math.abs(percentile([1, 2, 3, 4], 95) - 3.85) < 1e-9);

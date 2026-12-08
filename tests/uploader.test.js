@@ -162,8 +162,63 @@ async function run() {
     assert.equal(fetchCount, 1, "unauthorized item should not be retried with same token");
   }
 
+  // 6. test_flush_sends_oldest_first
+  {
+    const store = new MemoryStore();
+    const order = [];
+    const api = new Api({
+      url: "https://example.invalid/exec",
+      token: "tok-12345",
+      fetchFn: async (_url, init) => {
+        order.push(JSON.parse(init.body).upload_id);
+        return { ok: true, status: 200, json: async () => ({ ok: true, file: "f.csv" }) };
+      }
+    });
+    const q = new Queue({ store, api });
+    await store.put({ upload_id: "newer", kind: "file", meta: {}, csv: "x", created_at: "2026-12-08T10:00:02.000Z" });
+    await store.put({ upload_id: "older", kind: "file", meta: {}, csv: "x", created_at: "2026-12-08T10:00:01.000Z" });
+    const r = await q.flush();
+    assert.deepEqual(r, { sent: 2, failed: 0 });
+    assert.deepEqual(order, ["older", "newer"]);
+  }
+
+  // 7. test_retry_auth_not_swallowed_by_running_flush
+  {
+    const store = new MemoryStore();
+    let release;
+    const gate = new Promise((res) => { release = res; });
+    let calls = 0;
+    const api = new Api({
+      url: "https://example.invalid/exec",
+      token: "old-token",
+      fetchFn: async (_url, init) => {
+        calls++;
+        const b = JSON.parse(init.body);
+        if (b.upload_id === "slow") await gate;
+        if (b.token === "old-token" && b.upload_id === "auth") {
+          return { ok: true, status: 200, json: async () => ({ ok: false, error: "unauthorized" }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, file: "f.csv" }) };
+      }
+    });
+    const q = new Queue({ store, api });
+    await store.put({ upload_id: "auth", kind: "file", meta: {}, csv: "x", created_at: "2026-12-08T10:00:00.000Z" });
+    const r0 = await q.flush();
+    assert.deepEqual(r0, { sent: 0, failed: 1 });
+    await store.put({ upload_id: "slow", kind: "file", meta: {}, csv: "x", created_at: "2026-12-08T10:00:05.000Z" });
+    const auto = q.flush(); // automatic flush starts and blocks on "slow"; "auth" is skipped (same token)
+    await new Promise((res) => setTimeout(res, 5));
+    api.token = "new-token";
+    const manual = q.flush({ retryAuth: true });
+    release();
+    await auto;
+    const rm = await manual;
+    assert.equal(rm.sent, 1, "manual retry must run its own pass and send the auth item");
+    assert.equal((await q.list()).length, 0);
+  }
+
   assert.equal(typeof IdbStore, "function");
-  console.log("OK uploader (5 tests)");
+  console.log("OK uploader (7 tests)");
 }
 
 run().catch((err) => {

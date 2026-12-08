@@ -13,11 +13,105 @@
     ref_side: "ตะแคง (ขอบล่าง)",
     ref_vertical: "ตั้งตรง (ด้ามล่าง)"
   };
-  var REF_HELP = {
-    ref_flat: "วางไม้ราบบนโต๊ะ หงายด้านยางแดงขึ้น นิ่งอย่างน้อย 5 วินาที (az ~ +1 g)",
-    ref_side: "วางไม้ตะแคงให้ขอบไม้อยู่ด้านล่าง นิ่งอย่างน้อย 5 วินาที (|ay| ~ 1 g)",
-    ref_vertical: "ตั้งไม้ตรงให้ปลายด้ามอยู่ด้านล่าง นิ่งอย่างน้อย 5 วินาที (ax ~ -1 g)"
+  var TECH_INFO = {
+    topspin: {
+      th: "ท็อปสปิน (loop) โฟร์แฮนด์",
+      how: "ตีลูกให้หมุนไปข้างหน้า ลากไม้จากล่างขึ้นบนเฉียดผิวลูก ใช้แรงจากขา เอว และแขน",
+      links: [
+        ["PingSkills — Advanced Forehand Topspin (Loop)", "https://www.youtube.com/watch?v=Jpqo4s6M4GQ"],
+        ["Dublin Table Tennis Club — How to Forehand TOPSPIN / LOOP", "https://www.youtube.com/watch?v=M4q_pRQI6Sk"]
+      ]
+    },
+    push: {
+      th: "ผลัก (push) โฟร์แฮนด์",
+      how: "รับลูกหมุนถอยหลัง ผลักไม้ไปข้างหน้าและลงเล็กน้อยให้ลูกลอยต่ำข้ามตาข่าย ไม่เหวี่ยงแรง",
+      links: [
+        ["PingSkills — Forehand Push", "https://www.youtube.com/watch?v=x6wQmAoTA_o"]
+      ]
+    },
+    block: {
+      th: "บล็อก (block) โฟร์แฮนด์",
+      how: "ตั้งหน้าไม้ให้ลูกท็อปสปินเด้งกลับ เคลื่อนไม้สั้นๆ ไม่เหวี่ยงแขน",
+      links: [
+        ["PingSkills — Forehand Block: How to Block Topspin", "https://www.youtube.com/watch?v=V021kGUUTsU"]
+      ]
+    },
+    flick: {
+      th: "ฟลิก (flick) โฟร์แฮนด์",
+      how: "ใช้ข้อมือดีดไปข้างหน้ารับลูกสั้นเหนือตาข่าย ก้าวขาเข้าหาลูก",
+      links: [
+        ["PingSkills — Forehand Flick: Attack Short Balls", "https://www.youtube.com/watch?v=mC0H6OLL_4M"]
+      ]
+    },
+    attack: {
+      th: "ตีรุก (attack) โฟร์แฮนด์",
+      how: "ตีลูกให้เร็วและตรง แบบสแมชหรือไดรฟ์",
+      links: [
+        ["PingSkills — Forehand Smash: Position and Contact", "https://www.youtube.com/watch?v=T8dHrFpZ8LA"],
+        ["PingSkills — Forehand Counterhit Lesson (ไดรฟ์)", "https://www.youtube.com/watch?v=vnaY6ltLY-g"]
+      ]
+    }
   };
+  var REF_INFO = {
+    ref_flat: {
+      title: "วางราบ ยางแดงหงายขึ้น",
+      axis: 2,
+      sign: 1,
+      expect: "คาดว่า az ~ +1 g (ax, ay ~ 0)",
+      steps: [
+        "วางไม้ราบบนโต๊ะ ให้หน้ายางสีแดงหงายขึ้นฟ้า ด้ามชี้ไปทางไหนก็ได้ (แนวนอน)",
+        "วางให้นิ่ง ไม่ต้องจับ (หรือแตะเบาๆ)",
+        "ดูค่าสดด้านล่างให้ขึ้นสีเขียว แล้วกด \"เริ่มบันทึก\" ค้างไว้อย่างน้อย 5-10 วินาที"
+      ]
+    },
+    ref_vertical: {
+      title: "ตั้งไม้ ด้ามอยู่ล่าง",
+      axis: 0,
+      sign: -1,
+      expect: "คาดว่า ax ~ -1 g (ay, az ~ 0)",
+      steps: [
+        "ตั้งไม้ให้ตรง ด้ามอยู่ล่าง ใบไม้อยู่บน (เหมือนชูไม้ขึ้น) ปลายท่อ/USB-C ชี้ลงพื้น",
+        "หมุนไม้ให้หน้ายางสีแดงหันเข้าหาตัวคุณ และตั้งฉากกับพื้น ไม่เงยหน้าไม้ขึ้นหรือก้มลง",
+        "ประคองด้ามโดยไม่บีบแรง หรือพิงใบไม้กับกำแพง/ขอบโต๊ะให้นิ่ง แล้วกดบันทึกอย่างน้อย 5-10 วินาที"
+      ]
+    },
+    ref_side: {
+      title: "ตะแคงไม้ ขอบไม้อยู่ล่าง",
+      axis: 1,
+      sign: 0,
+      expect: "คาดว่า |ay| ~ 1 g (ax, az ~ 0) จะเป็น + หรือ - ก็ได้",
+      steps: [
+        "เริ่มจากท่าวางราบ (ยางแดงหงาย) โดยด้ามอยู่แนวนอน",
+        "หมุนไม้รอบแนวด้าม 90 องศา ให้ขอบไม้ด้านใดด้านหนึ่งอยู่ล่าง หน้ายางแดงตั้งตรงหันไปข้างๆ",
+        "ใช้กำแพง กล่อง หรือหนังสือพิงให้ไม้ตั้งนิ่ง แล้วกดบันทึกอย่างน้อย 5-10 วินาที"
+      ]
+    }
+  };
+  function refSvg(key) {
+    var body = {
+      ref_flat: "<line x1='20' y1='118' x2='280' y2='118' stroke='#8a9ba3' stroke-width='3'/>" +
+        "<rect x='60' y='104' width='120' height='10' fill='#d32f2f'/><rect x='60' y='114' width='120' height='4' fill='#c9a36b'/>" +
+        "<rect x='180' y='106' width='62' height='10' fill='#b5835a'/><rect x='222' y='105' width='20' height='12' fill='#263238'/><rect x='238' y='108' width='6' height='6' fill='#4fc3f7'/>" +
+        "<line x1='120' y1='98' x2='120' y2='46' stroke='#1b6b3a' stroke-width='3'/><polygon points='120,40 113,54 127,54' fill='#1b6b3a'/>" +
+        "<text x='128' y='52' font-size='12' fill='#1b6b3a'>Z+ (ออกจากหน้ายางแดง)</text>" +
+        "<text x='20' y='20' font-size='12' fill='#17262e'>มองจากด้านข้าง · ยางแดงหงายขึ้น</text>" +
+        "<text x='20' y='138' font-size='11' fill='#566872'>บอร์ดอยู่ปลายด้าม (สี่เหลี่ยมเข้ม) USB-C ชี้ไปทางท้ายด้าม</text>",
+      ref_vertical: "<circle cx='110' cy='68' r='28' fill='#d32f2f' stroke='#7a1313' stroke-width='2'/>" +
+        "<rect x='102' y='96' width='16' height='28' fill='#b5835a'/><rect x='100' y='122' width='20' height='24' fill='#263238'/><rect x='104' y='144' width='12' height='5' fill='#4fc3f7'/>" +
+        "<line x1='170' y1='78' x2='170' y2='136' stroke='#b3261e' stroke-width='3'/><polygon points='170,144 163,130 177,130' fill='#b3261e'/>" +
+        "<text x='180' y='108' font-size='12' fill='#b3261e'>X+ ชี้ลง</text><text x='180' y='122' font-size='12' fill='#b3261e'>(ax ~ -1 g)</text>" +
+        "<text x='14' y='16' font-size='12' fill='#17262e'>มองจากด้านหน้า · หน้ายางแดงหันเข้าหาคุณ</text>" +
+        "<text x='14' y='30' font-size='11' fill='#566872'>ด้ามอยู่ล่าง ใบไม้ตั้งตรง ไม่เงย/ก้ม</text>",
+      ref_side: "<line x1='20' y1='132' x2='300' y2='132' stroke='#8a9ba3' stroke-width='3'/>" +
+        "<rect x='102' y='48' width='14' height='82' rx='3' fill='#c9a36b'/><rect x='116' y='48' width='5' height='82' rx='2' fill='#d32f2f'/>" +
+        "<line x1='164' y1='102' x2='164' y2='56' stroke='#0b5d8f' stroke-width='3'/><polygon points='164,50 157,64 171,64' fill='#0b5d8f'/>" +
+        "<line x1='164' y1='102' x2='164' y2='128' stroke='#0b5d8f' stroke-width='3'/><polygon points='164,134 157,120 171,120' fill='#0b5d8f'/>" +
+        "<text x='176' y='92' font-size='12' fill='#0b5d8f'>แกน Y ขนานแรงโน้มถ่วง</text><text x='176' y='107' font-size='12' fill='#0b5d8f'>(|ay| ~ 1 g)</text>" +
+        "<text x='14' y='16' font-size='12' fill='#17262e'>มองตามแนวด้าม จากท้ายด้ามไปหาใบไม้</text>" +
+        "<text x='14' y='30' font-size='11' fill='#566872'>ไม้ตะแคงตั้งบนขอบ แถบแดงคือหน้ายาง</text>"
+    }[key];
+    return "<svg class='ref-svg' viewBox='0 0 320 160' role='img' aria-label='" + key + "'>" + body + "</svg>";
+  }
 
   function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } }
@@ -66,6 +160,7 @@
     lastTimeUs: null,
     battPct: null,
     prevBleLost: 0,
+    recentRows: [],
     summaryCounts: {},
     queue: null,
     api: null
@@ -143,16 +238,106 @@
     });
   }
 
+  function renderGuides(t) {
+    var tg = $("techGuide");
+    var rg = $("refGuide");
+    var ti = TECH_INFO[t];
+    if (ti) {
+      tg.hidden = false;
+      tg.innerHTML = "";
+      var title = document.createElement("strong");
+      title.textContent = ti.th + " — ";
+      var how = document.createElement("span");
+      how.textContent = ti.how;
+      tg.appendChild(title);
+      tg.appendChild(how);
+      var linksDiv = document.createElement("div");
+      linksDiv.className = "guide-links";
+      ti.links.forEach(function (pair) {
+        var a = document.createElement("a");
+        a.href = pair[1];
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = "YouTube: " + pair[0];
+        linksDiv.appendChild(a);
+      });
+      tg.appendChild(linksDiv);
+      var note = document.createElement("div");
+      note.className = "small";
+      note.textContent = "ให้ตีโฟร์แฮนด์ทุกท่าและตีท่าเดียวทั้งไฟล์ (เปิดวิดีโอต้องต่ออินเทอร์เน็ต)";
+      tg.appendChild(note);
+    } else {
+      tg.hidden = true;
+    }
+
+    var ri = REF_INFO[t];
+    if (ri) {
+      rg.hidden = false;
+      rg.innerHTML = "";
+      var h = document.createElement("strong");
+      h.textContent = t + " · " + ri.title;
+      rg.appendChild(h);
+      var svgWrap = document.createElement("div");
+      svgWrap.innerHTML = refSvg(t);
+      rg.appendChild(svgWrap.firstChild);
+      var ol = document.createElement("ol");
+      ol.className = "guide-steps";
+      ri.steps.forEach(function (st) {
+        var li = document.createElement("li");
+        li.textContent = st;
+        ol.appendChild(li);
+      });
+      rg.appendChild(ol);
+      var expDiv = document.createElement("div");
+      expDiv.className = "small";
+      expDiv.textContent = ri.expect;
+      rg.appendChild(expDiv);
+      var gDiv = document.createElement("div");
+      gDiv.id = "refGauge";
+      gDiv.className = "gauge";
+      gDiv.textContent = "รอข้อมูลสดจากไม้...";
+      rg.appendChild(gDiv);
+      updateRefGauge();
+    } else {
+      rg.hidden = true;
+    }
+  }
+
+  function updateRefGauge() {
+    var r = REF_INFO[state.selectedTech];
+    var el = $("refGauge");
+    if (!r || !el) return;
+    if (state.recentRows.length < 20) {
+      el.className = "gauge";
+      el.textContent = state.connected ? "กำลังอ่านค่าเริ่มต้น..." : "เชื่อมไม้เพื่อดูค่าสด (ax, ay, az)";
+      return;
+    }
+    var seg = state.recentRows.slice(-30);
+    var m = [0, 0, 0], gmax = 0;
+    for (var i = 0; i < seg.length; i++) {
+      var row = seg[i];
+      m[0] += row[2]; m[1] += row[3]; m[2] += row[4];
+      var gn = Math.sqrt(row[5] * row[5] + row[6] * row[6] + row[7] * row[7]);
+      if (gn > gmax) gmax = gn;
+    }
+    m[0] /= seg.length; m[1] /= seg.length; m[2] /= seg.length;
+    var okAxis = r.sign !== 0 ? Math.abs(m[r.axis] - r.sign) < 0.15 : Math.abs(Math.abs(m[r.axis]) - 1) < 0.15;
+    var othersMax = 0;
+    for (var c = 0; c < 3; c++) {
+      if (c !== r.axis && Math.abs(m[c]) > othersMax) othersMax = Math.abs(m[c]);
+    }
+    var ready = okAxis && othersMax < 0.2 && gmax < 5;
+    el.className = "gauge " + (ready ? "ready" : "far");
+    el.textContent = "ค่าสด: ax " + m[0].toFixed(2) + " · ay " + m[1].toFixed(2) + " · az " + m[2].toFixed(2) +
+      " g · ขยับ " + gmax.toFixed(1) + " dps — " +
+      (ready ? "ท่านี้ได้แล้ว นิ่งไว้แล้วกดเริ่มบันทึก" : "ปรับท่าให้ค่าใกล้เป้าหมายและถือให้นิ่ง");
+  }
+
   function selectTech(t) {
     if (state.recorder) return;
     state.selectedTech = t;
     renderChips();
-    if (REF_HELP[t]) {
-      $("refGuide").textContent = REF_HELP[t];
-      $("refGuide").hidden = false;
-    } else {
-      $("refGuide").hidden = true;
-    }
+    renderGuides(t);
   }
 
   async function renderQueueAndProgress() {
@@ -319,6 +504,10 @@
 
     var lostDelta = Math.max(0, state.ble.counter.lost - state.prevBleLost);
     state.prevBleLost = state.ble.counter.lost;
+
+    for (var ri = 0; ri < rows.length; ri++) state.recentRows.push(rows[ri]);
+    if (state.recentRows.length > 40) state.recentRows = state.recentRows.slice(-40);
+    updateRefGauge();
 
     if (state.recorder) {
       if (lostDelta > 0) state.recorder.addLost(lostDelta);
@@ -694,6 +883,7 @@
     });
 
     renderChips();
+    renderGuides(state.selectedTech);
     updateConnBar();
 
     try {

@@ -1,5 +1,5 @@
 /* Service worker สำหรับเว็บเก็บข้อมูล (cache-first, ออฟไลน์ได้) */
-var CACHE = "smart-paddle-collect-v2";
+var CACHE = "smart-paddle-collect-v3";
 var FILES = [
   "./",
   "index.html",

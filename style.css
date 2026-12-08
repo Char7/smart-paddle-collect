@@ -138,6 +138,21 @@ th { background: var(--tint); font-weight: 700; }
   display: grid; gap: 4px; background: var(--bg);
 }
 
+.guide-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+.guide-links a { color: var(--info); font-weight: 700; text-decoration: underline; }
+.ref-svg {
+  width: 100%; max-width: 300px; height: auto;
+  background: #f4f9fa; border: 1px solid var(--line); border-radius: 10px;
+  display: block; margin: 6px 0;
+}
+.guide-steps { margin: 4px 0 4px 20px; padding: 0; }
+.gauge {
+  font-variant-numeric: tabular-nums; border-radius: 8px; padding: 6px 10px; margin-top: 6px;
+  background: #eef2f3; color: var(--ink); font-size: .88rem;
+}
+.gauge.ready { background: var(--ok-tint); color: var(--ok); font-weight: 700; }
+.gauge.far { background: var(--warn-tint); color: #78350f; }
+
 .tabbar {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 25;
   background: var(--ink); color: var(--on-dark);
